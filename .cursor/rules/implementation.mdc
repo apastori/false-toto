@@ -1,0 +1,119 @@
+---
+description: Canonical C11 implementation for false-toto — module layout, argument parsing, output, and exit behaviour
+globs: ["src/**/*.c", "include/**/*.h"]
+alwaysApply: false
+---
+
+# false-toto — Implementation (C11)
+
+## Module layout
+
+| Path | Role |
+|------|------|
+| `include/false_toto.h` | `FALSE_TOTO_VERSION_STRING`, `FALSE_TOTO_EXIT_*` enum |
+| `include/false_toto_emit.h` | `false_toto_emit_error()` declaration |
+| `include/false_toto_cli.h` | `false_toto_flag` enum, `scan_meta_flags()`, `print_help()`, `print_version()`, `print_extra_args_notice()` |
+| `src/main.c` | `main()` only — call `scan_meta_flags()`, dispatch, return `EXIT_FAILURE` |
+| `src/false_toto_emit.c` | stderr diagnostics: `false-toto: <context>: <strerror(errno)>` |
+| `src/false_toto_cli.c` | Meta-flag scan, help/version/extra-args text output |
+
+Each `.c` file opens with a **chain-of-thought comment block** (responsibility,
+syscalls used, heap usage, C standard). Preserve that pattern when adding
+files.
+
+## C standard
+
+**ISO C11** (`-std=c11`), `-D_POSIX_C_SOURCE=200809L` for POSIX.1-2008
+(`write`, etc.). MinGW builds define `_WIN32`; any platform-specific paths
+are guarded there.
+
+## Core behaviour
+
+`false-toto` exits with status `1`. With no extra arguments there is no output.
+When extra non-meta arguments are present, main prints a one-line notice. Help
+and version output are handled in `main()` via `scan_meta_flags()` dispatch.
+
+## Argument parsing (`src/false_toto_cli.c`)
+
+1. Scan **all** `argv[1…]`: exact `--help` or `--h` anywhere → `FALSE_TOTO_HELP`
+   (**wins** over version; return immediately on first match).
+2. Else exact `--version` or `--v` anywhere → `FALSE_TOTO_VERSION`.
+3. Else (no meta flags, unknown flags, arbitrary strings) → `FALSE_TOTO_NONE`.
+
+Strings like `--foo` or `-` are not errors. When the scan result is
+`FALSE_TOTO_NONE` and `argc > 1`, main prints the extra-args notice.
+
+## `scan_meta_flags()` contract
+
+Declared in `include/false_toto_cli.h`:
+
+```c
+typedef enum {
+    FALSE_TOTO_NONE,
+    FALSE_TOTO_HELP,
+    FALSE_TOTO_VERSION
+} false_toto_flag;
+
+false_toto_flag scan_meta_flags(int argc, char *argv[]);
+```
+
+- Scans `argv[1…argc-1]`; `argv[0]` (program name) is never examined.
+- **Precondition:** `argc >= 1`, `argv` is a valid null-terminated array.
+- **Return:** `FALSE_TOTO_HELP` if any element is `--help` or `--h` (takes
+  precedence); `FALSE_TOTO_VERSION` if any element is `--version` or `--v` and no
+  help flag was found; `FALSE_TOTO_NONE` otherwise.
+- **Postcondition:** `scan_meta_flags()` performs no I/O; when it returns
+  `FALSE_TOTO_NONE` and `argc > 1`, main calls `print_extra_args_notice()`.
+- No dynamic allocation; no I/O inside `scan_meta_flags()`.
+
+## Output (`src/false_toto_cli.c`)
+
+- `print_help()` writes help text to **stdout** via
+  `write(STDOUT_FILENO, …)`.
+- `print_version()` writes `false-toto <version>\n` to **stdout** via
+  `write(STDOUT_FILENO, …)`.
+- `print_extra_args_notice()` writes
+  `false-toto: ignoring extra arguments\n` to **stdout** via
+  `write(STDOUT_FILENO, …)` when main detects `FALSE_TOTO_NONE` and `argc > 1`.
+- All three functions handle partial writes with a retry loop, matching the
+  coreutils-style write discipline.
+- On write failure: call `false_toto_emit_error("write")`, then exit
+  `FALSE_TOTO_EXIT_WRITE_ERR` (1).
+- No output when invoked with zero extra arguments (`argc == 1`).
+
+## Exit codes
+
+| Code | Constant | Meaning |
+|------|----------|---------|
+| `1` | `FALSE_TOTO_EXIT_OK` | Normal exit, `--help`, `--version`, or extra-args notice |
+| `1` | `FALSE_TOTO_EXIT_WRITE_ERR` | Write failure when printing help, version, or extra-args notice |
+
+The exit code is `1` for every invocation — including `--help` and `--version`.
+This matches GNU coreutils `false`, where even `--help` exits non-zero.
+
+## Error messages
+
+All diagnostics on **stderr**, one line:
+
+`false-toto: <context>: <strerror(errno)>`
+
+Never print errors to stdout. Stderr diagnostics use best-effort writes;
+if stderr is unavailable, the function returns without aborting.
+
+## No signal handling
+
+`false-toto` exits immediately after the optional output step. There is no
+loop to interrupt and no pipe to break. Do **not** add `SIGPIPE` or `SIGINT`
+handlers.
+
+## Memory
+
+No dynamic allocation. Stack only. No `malloc`, `calloc`, `realloc`, or
+`free`.
+
+## Naming
+
+Public entry points use the **`false_toto_`** prefix (e.g.
+`false_toto_emit_error`). CLI helpers (`scan_meta_flags`, `print_help`,
+`print_version`, `print_extra_args_notice`) are declared in `false_toto_cli.h`
+with no prefix — they are the canonical spec names for this module.

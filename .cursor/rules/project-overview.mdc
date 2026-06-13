@@ -1,0 +1,77 @@
+---
+description: Project identity, purpose, and high-level goals for `false-toto`
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# false-toto — Project Overview
+
+## What This Project Is
+
+`false-toto` is a GNU Core Utilities `false`-like CLI. It exits immediately with
+status code `1` (failure). With no extra arguments it produces no output.
+With extra non-meta arguments it prints a one-line notice on stdout. It also
+prints help or version text when invoked with `--help` or `--version`.
+
+## Binary Name
+
+The compiled binary must always be named **`false-toto`**. Never rename it.
+On Windows, MinGW may also emit `false-toto.exe`; that is the same program.
+
+## Platforms
+
+| Platform | Build environment | Notes |
+|----------|-------------------|-------|
+| **Linux** | `gcc`/`clang` + GNU Make | Full POSIX path |
+| **Windows** | **MSYS2 UCRT64** (recommended) | Native Windows `.exe`; no POSIX signal concerns |
+| **Git Bash** | Works if `/c/msys64/ucrt64/bin` is **before** Anaconda on `PATH` | Same binary as UCRT64; see `toolchain-structure.mdc` |
+
+Binaries are **not portable** across OSes — build separately on Linux and on Windows.
+
+## Scope — Keep It Minimal
+
+Supporting behaviour:
+
+- Built-in `--help` / `--h` and `--version` / `--v` (detected anywhere in
+  `argv`; help wins if both appear)
+- Extra non-meta arguments (including `--foo`, `-`, arbitrary strings) are
+  ignored but trigger a one-line stdout notice when `argc > 1`
+
+**Do not add**:
+
+- Interactive or TUI modes
+- stdin reading
+- Logging or debug output beyond the fixed extra-args notice
+- Single-dash `-h` / `-v` (only `--help`, `--h`, `--version`, and `--v` are
+  special)
+
+## Behavioural Contract
+
+| Invocation | Behaviour |
+|---|---|
+| `false-toto` | exits `1` immediately; no output |
+| `false-toto any args here` | prints `false-toto: ignoring extra arguments\n`; exits `1` |
+| `false-toto --version` / `false-toto --v` | prints `false-toto <version>\n`, exits `1` |
+| `false-toto --help` / `false-toto --h` | prints usage on stdout, exits `1` |
+| `false-toto --help --version` | `--help` wins; prints usage, exits `1` |
+| `false-toto --version --help` | `--help` wins; prints usage, exits `1` |
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `1` | Always — normal exit, `--help`, `--version`, any arguments, or write failure |
+
+Normal exit and write failure both use code `1`, matching GNU coreutils `false`
+where the exit code is unconditionally non-zero.
+
+## Project Layout (summary)
+
+```
+include/   — false_toto.h + false_toto_{emit,cli}.h
+src/       — main.c + false_toto_{emit,cli}.c
+tests/     — test_runner.c + test_scan_*.c / .h → binary tests/test_core
+```
+
+See `implementation.mdc`, `toolchain-structure.mdc`, and `testing.mdc` for
+detail.

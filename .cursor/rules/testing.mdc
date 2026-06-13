@@ -1,0 +1,95 @@
+---
+description: Unit test layout and conventions for false-toto (scan_meta_flags)
+globs: ["tests/**/*.c", "tests/**/*.h", "Makefile"]
+alwaysApply: false
+---
+
+# Testing — false-toto
+
+## Scope
+
+The Makefile `test` target builds and runs **`tests/test_core`** (or
+`tests/test_core.exe` on Windows).
+
+Tests cover **`scan_meta_flags()`** only. There are **no**
+subprocess/integration tests in-tree; the exit-code behaviour is not
+unit-tested directly.
+
+## Layout
+
+| File | Role |
+|------|------|
+| `tests/test_runner.c` | `main()` — invokes all suites in fixed order |
+| `tests/test_scan_no_args.c` / `.h` | no `argv` entries → `FALSE_TOTO_NONE` |
+| `tests/test_scan_help.c` / `.h` | `--help` → `FALSE_TOTO_HELP` |
+| `tests/test_scan_help_short.c` / `.h` | `--h` → `FALSE_TOTO_HELP` |
+| `tests/test_scan_version.c` / `.h` | `--version` → `FALSE_TOTO_VERSION` |
+| `tests/test_scan_version_short.c` / `.h` | `--v` → `FALSE_TOTO_VERSION` |
+| `tests/test_scan_help_wins.c` / `.h` | `--version` and `--help` both present → `FALSE_TOTO_HELP` |
+| `tests/test_scan_ignored_args.c` / `.h` | arbitrary / unknown args → `FALSE_TOTO_NONE` |
+
+One scenario per `.c` / `.h` pair; headers declare the test function for
+`test_runner.c`.
+
+## Framework
+
+- No external framework — plain C with `<assert.h>`.
+- Each case prints `PASS: <descriptive name>` on success.
+- `assert()` failure → `abort()` → non-zero exit from `make test`.
+
+## Build (from `Makefile`)
+
+```makefile
+tests/test_core: $(TEST_SRCS) src/false_toto_cli.c src/false_toto_emit.c \
+                 $(HDRS) $(wildcard tests/*.h)
+	$(CC) $(CFLAGS) -o $@ $(TEST_SRCS) \
+	    src/false_toto_cli.c src/false_toto_emit.c
+```
+
+Tests link `src/false_toto_cli.c` and `src/false_toto_emit.c` directly for
+access to `scan_meta_flags()`. `src/main.c` is **never** linked into the test
+binary.
+
+## Required cases (behaviour)
+
+1. **No args:** `scan_meta_flags(1, {"prog"})` → `FALSE_TOTO_NONE`.
+2. **`--help`:** `scan_meta_flags(2, {"prog", "--help"})` → `FALSE_TOTO_HELP`.
+3. **`--h`:** `scan_meta_flags(2, {"prog", "--h"})` → `FALSE_TOTO_HELP`.
+4. **`--version`:** `scan_meta_flags(2, {"prog", "--version"})` →
+   `FALSE_TOTO_VERSION`.
+5. **`--v`:** `scan_meta_flags(2, {"prog", "--v"})` → `FALSE_TOTO_VERSION`.
+6. **Help wins:** `scan_meta_flags(3, {"prog", "--version", "--help"})` →
+   `FALSE_TOTO_HELP`; also test the reversed order.
+7. **Ignored args:** `scan_meta_flags(3, {"prog", "foo", "--bar"})` →
+   `FALSE_TOTO_NONE`.
+
+## Adding tests
+
+- Add `tests/test_scan_<name>.c` + `.h`, declare the runner function in `.h`,
+  call it from `test_runner.c`, append both files to `TEST_SRCS` in
+  `Makefile`.
+- Keep tests allocation-free; stack `argv` arrays only.
+- `argv` arrays in tests must be `char *[]` (not `const char *[]`) to match
+  the `scan_meta_flags` signature; use mutable string literal arrays or
+  explicit `char` arrays.
+
+## Manual smoke tests (not automated)
+
+After `make`:
+
+```sh
+./false-toto
+echo $?                        # expect 1, no output
+
+./false-toto ignored args here
+echo $?                        # expect 1; prints: false-toto: ignoring extra arguments
+
+./false-toto --version          # expect: false-toto <version>
+./false-toto --v                # same
+
+./false-toto --help             # expect: usage text
+./false-toto --h                # same
+
+./false-toto --help --version   # expect --help output (help wins)
+./false-toto --version --help   # expect --help output (help wins)
+```
