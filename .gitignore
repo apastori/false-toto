@@ -16,6 +16,9 @@
 *.lib
 
 # Executables
+/false-toto
+/false-toto-debug
+/tests/test_core
 *.exe
 *.out
 *.app
